@@ -1,0 +1,168 @@
+// نظام إدارة نباتات ذكي - Smart Plant Management System
+#include <iostream>
+#include <string>
+#include <vector>
+using namespace std;
+
+// ---------- Sensor: Encapsulation ----------
+class Sensor {
+private:
+    int moisture;       // رطوبة التربة 0-100
+    int temperature;    // درجة الحرارة
+public:
+    Sensor(int m = 50, int t = 25) : temperature(t) { setMoisture(m); }
+    void setMoisture(int m) { moisture = (m < 0) ? 0 : (m > 100 ? 100 : m); }
+    void setTemperature(int t) { temperature = t; }
+    int getMoisture() const { return moisture; }
+    int getTemperature() const { return temperature; }
+};
+
+// ---------- Plant: الكلاس الأب ----------
+class Plant {
+private:
+    int id;                 // خاص: لا يراه حتى الأبناء
+    static int counter;
+protected:
+    string name;            // محمي: يراه الأبناء
+    int waterNeed;
+    int health;
+    Sensor sensor;
+public:
+    // Constructor
+    Plant(string n, int w) : name(n), waterNeed(w), health(100) {
+        id = ++counter;
+        cout << "[+] Created: " << name << " (ID " << id << ")\n";
+    }
+    // Destructor
+    virtual ~Plant() { cout << "[-] Removed: " << name << "\n"; }
+
+    int getId() const { return id; }
+    Sensor& getSensor() { return sensor; }
+
+    // Function Overloading: ثلاث نسخ من water
+    void water() { water(waterNeed); }
+    void water(int ml) {
+        sensor.setMoisture(sensor.getMoisture() + ml / 10);
+        cout << "  " << name << " watered: " << ml << " ml\n";
+    }
+    void water(int ml, string type) {
+        water(ml);
+        cout << "  (type: " << type << ")\n";
+    }
+
+    // Polymorphism
+    virtual void displayInfo() const {
+        cout << "#" << id << " " << name << " | Health: " << health
+             << "% | Moisture: " << sensor.getMoisture()
+             << "% | Temp: " << sensor.getTemperature() << "C\n";
+    }
+    virtual void dailyCare() = 0;   // دالة مجردة
+
+    // الفحص الذكي
+    void smartCheck() {
+        cout << "Checking " << name << "...\n";
+        if (sensor.getMoisture() < 40) {
+            cout << "  Soil is dry -> auto watering\n";
+            water();
+        } else {
+            cout << "  Moisture is OK\n";
+        }
+        if (sensor.getTemperature() > 35) {
+            health -= 10;
+            cout << "  Too hot! Health decreased\n";
+        }
+        dailyCare();
+    }
+};
+int Plant::counter = 0;
+
+// ---------- Flower: وراثة ----------
+class Flower : public Plant {
+private:
+    string color;
+public:
+    Flower(string n, string c) : Plant(n, 200), color(c) {}
+    void dailyCare() override { cout << "  Flower: needs sunlight\n"; }
+    void displayInfo() const override {
+        Plant::displayInfo();
+        cout << "   Type: Flower | Color: " << color << "\n";
+    }
+};
+
+// ---------- Vegetable ----------
+class Vegetable : public Plant {
+private:
+    int daysToHarvest;
+public:
+    Vegetable(string n, int d) : Plant(n, 350), daysToHarvest(d) {}
+    void dailyCare() override {
+        daysToHarvest--;
+        cout << "  Vegetable: fertilizing, harvest in "
+             << daysToHarvest << " days\n";
+    }
+};
+
+// ---------- Cactus ----------
+class Cactus : public Plant {
+public:
+    Cactus(string n) : Plant(n, 50) {}
+    void dailyCare() override { cout << "  Cactus: very little water\n"; }
+};
+
+// ---------- SmartGarden: يدير النباتات ----------
+class SmartGarden {
+private:
+    string gardenName;
+    vector<Plant*> plants;
+public:
+    SmartGarden(string n) : gardenName(n) {
+        cout << "=== Garden '" << gardenName << "' started ===\n";
+    }
+    ~SmartGarden() {
+        cout << "\n=== Closing garden ===\n";
+        for (Plant* p : plants) delete p;
+    }
+    void addPlant(Plant* p) { plants.push_back(p); }
+
+    Plant* findById(int id) {
+        for (Plant* p : plants)
+            if (p->getId() == id) return p;
+        return nullptr;
+    }
+    void showAll() const {
+        cout << "\n--- Plants in " << gardenName << " ---\n";
+        for (const Plant* p : plants) p->displayInfo();
+    }
+    void runSmartSystem() {
+        cout << "\n--- Smart system running ---\n";
+        for (Plant* p : plants) p->smartCheck();
+    }
+};
+
+// ---------- main ----------
+int main() {
+    SmartGarden garden("My Smart Garden");
+
+    garden.addPlant(new Flower("Rose", "Red"));
+    garden.addPlant(new Vegetable("Tomato", 30));
+    garden.addPlant(new Cactus("Aloe Cactus"));
+
+    // محاكاة قراءات الحساسات
+    garden.findById(1)->getSensor().setMoisture(25);
+    garden.findById(2)->getSensor().setMoisture(70);
+    garden.findById(3)->getSensor().setMoisture(30);
+    garden.findById(2)->getSensor().setTemperature(38);
+
+    garden.showAll();
+    garden.runSmartSystem();
+
+    // تجربة Overloading
+    cout << "\n--- Overloading demo ---\n";
+    Plant* rose = garden.findById(1);
+    rose->water();
+    rose->water(100);
+    rose->water(150, "Rain water");
+
+    garden.showAll();
+    return 0;
+}
