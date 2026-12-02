@@ -1,64 +1,120 @@
-// نظام إدارة نباتات ذكي - Smart Plant Management System
+// Smart Plant Management System 
 #include <iostream>
 #include <string>
 #include <vector>
 using namespace std;
 
-// ---------- Sensor: Encapsulation ----------
+// ---------- Sensor: Encapsulation + validation ----------
 class Sensor {
 private:
-    int moisture;       // رطوبة التربة 0-100
-    int temperature;    // درجة الحرارة
+    int moisture;       // valid range: 0 - 100
+    int temperature;    // valid range: -10 - 60
 public:
-    Sensor(int m = 50, int t = 25) : temperature(t) { setMoisture(m); }
-    void setMoisture(int m) { moisture = (m < 0) ? 0 : (m > 100 ? 100 : m); }
-    void setTemperature(int t) { temperature = t; }
+    Sensor(int m = 50, int t = 25) : moisture(m), temperature(t) {}
+    bool setMoisture(int m) {
+        if (m < 0 || m > 100) return false;
+        moisture = m;
+        return true;
+    }
+    bool setTemperature(int t) {
+        if (t < -10 || t > 60) return false;
+        temperature = t;
+        return true;
+    }
     int getMoisture() const { return moisture; }
     int getTemperature() const { return temperature; }
 };
 
-// ---------- Plant: الكلاس الأب ----------
+// ---------- Plant: abstract base class ----------
 class Plant {
 private:
-    int id;                 // خاص: لا يراه حتى الأبناء
+    int id;
     static int counter;
 protected:
-    string name;            // محمي: يراه الأبناء
+    string name;
     int waterNeed;
     int health;
     Sensor sensor;
+
+    void hurt(int n) {                       // decrease health (never below 0)
+        health -= n;
+        if (health < 0) health = 0;
+    }
 public:
-    // Constructor
     Plant(string n, int w) : name(n), waterNeed(w), health(100) {
         id = ++counter;
         cout << "[+] Created: " << name << " (ID " << id << ")\n";
     }
-    // Destructor
     virtual ~Plant() { cout << "[-] Removed: " << name << "\n"; }
 
     int getId() const { return id; }
-    Sensor& getSensor() { return sensor; }
 
-    // Function Overloading: ثلاث نسخ من water
+    // ---------- Function Overloading ----------
     void water() { water(waterNeed); }
-    void water(int ml) {
-        sensor.setMoisture(sensor.getMoisture() + ml / 10);
-        cout << "  " << name << " watered: " << ml << " ml\n";
+    bool water(int ml) {
+        if (ml <= 0 || ml > 1000) return false;
+        int m = sensor.getMoisture() + ml / 10;
+        sensor.setMoisture(m > 100 ? 100 : m);
+        cout << "  " << name << " watered: " << ml << " ml -> moisture now "
+             << sensor.getMoisture() << "%\n";
+        if (sensor.getMoisture() > 80)
+            cout << "  >> Warning: soil is too wet, STOP watering\n";
+        return true;
     }
-    void water(int ml, string type) {
-        water(ml);
-        cout << "  (type: " << type << ")\n";
+    bool water(int ml, string type) {
+        if (!water(ml)) return false;
+        cout << "  (water type: " << type << ")\n";
+        return true;
     }
 
-    // Polymorphism
+    // ---------- Sensor input + system reaction ----------
+    bool updateMoisture(int m) {
+        if (!sensor.setMoisture(m)) return false;            // rejected
+        cout << "[OK] Moisture set to " << m << "%\n";
+        if (m < 20) {
+            hurt(10);
+            cout << "  >> CRITICAL DRY: emergency watering started (health -10)\n";
+            water();
+        } else if (m < 40) {
+            cout << "  >> Dry soil: auto watering started\n";
+            water();
+        } else if (m <= 80) {
+            cout << "  >> Moisture is normal: no action needed\n";
+        } else {
+            hurt(5);
+            cout << "  >> Too wet: watering stopped, drainage opened (health -5)\n";
+        }
+        return true;
+    }
+
+    bool updateTemperature(int t) {
+        if (!sensor.setTemperature(t)) return false;         // rejected
+        cout << "[OK] Temperature set to " << t << "C\n";
+        if (t < 5) {
+            hurt(20);
+            cout << "  >> DANGER, freezing: HEATER ON (high) + move plant indoors (health -20)\n";
+        } else if (t < 15) {
+            cout << "  >> Too cold: HEATER ON (low)\n";
+        } else if (t <= 35) {
+            cout << "  >> Temperature is normal: no action needed\n";
+        } else if (t <= 45) {
+            hurt(10);
+            cout << "  >> Too hot: COOLING FAN ON + shade cover (health -10)\n";
+        } else {
+            hurt(25);
+            cout << "  >> DANGER, extreme heat: SPRINKLERS ON + full shade (health -25)\n";
+        }
+        return true;
+    }
+
+    // ---------- Polymorphism ----------
     virtual void displayInfo() const {
         cout << "#" << id << " " << name << " | Health: " << health
              << "% | Moisture: " << sensor.getMoisture()
              << "% | Temp: " << sensor.getTemperature() << "C\n";
     }
-    virtual void dailyCare() = 0;   // دالة مجردة
+    virtual void dailyCare() = 0;
 
-    // الفحص الذكي
     void smartCheck() {
         cout << "Checking " << name << "...\n";
         if (sensor.getMoisture() < 40) {
@@ -68,7 +124,7 @@ public:
             cout << "  Moisture is OK\n";
         }
         if (sensor.getTemperature() > 35) {
-            health -= 10;
+            hurt(10);
             cout << "  Too hot! Health decreased\n";
         }
         dailyCare();
@@ -76,7 +132,7 @@ public:
 };
 int Plant::counter = 0;
 
-// ---------- Flower: وراثة ----------
+// ---------- Child classes ----------
 class Flower : public Plant {
 private:
     string color;
@@ -89,7 +145,6 @@ public:
     }
 };
 
-// ---------- Vegetable ----------
 class Vegetable : public Plant {
 private:
     int daysToHarvest;
@@ -97,72 +152,135 @@ public:
     Vegetable(string n, int d) : Plant(n, 350), daysToHarvest(d) {}
     void dailyCare() override {
         daysToHarvest--;
-        cout << "  Vegetable: fertilizing, harvest in "
-             << daysToHarvest << " days\n";
+        cout << "  Vegetable: fertilizing, harvest in " << daysToHarvest << " days\n";
     }
 };
 
-// ---------- Cactus ----------
 class Cactus : public Plant {
 public:
     Cactus(string n) : Plant(n, 50) {}
     void dailyCare() override { cout << "  Cactus: very little water\n"; }
 };
 
-// ---------- SmartGarden: يدير النباتات ----------
+// ---------- SmartGarden ----------
 class SmartGarden {
 private:
-    string gardenName;
     vector<Plant*> plants;
 public:
-    SmartGarden(string n) : gardenName(n) {
-        cout << "=== Garden '" << gardenName << "' started ===\n";
-    }
     ~SmartGarden() {
         cout << "\n=== Closing garden ===\n";
         for (Plant* p : plants) delete p;
     }
     void addPlant(Plant* p) { plants.push_back(p); }
-
     Plant* findById(int id) {
         for (Plant* p : plants)
             if (p->getId() == id) return p;
         return nullptr;
     }
     void showAll() const {
-        cout << "\n--- Plants in " << gardenName << " ---\n";
+        if (plants.empty()) { cout << "Garden is empty\n"; return; }
+        cout << "\n--- Plants ---\n";
         for (const Plant* p : plants) p->displayInfo();
     }
     void runSmartSystem() {
+        if (plants.empty()) { cout << "Garden is empty\n"; return; }
         cout << "\n--- Smart system running ---\n";
         for (Plant* p : plants) p->smartCheck();
     }
 };
 
+// ---------- Input helpers ----------
+bool readInt(const string& prompt, int& value) {
+    cout << prompt;
+    string s;
+    if (!getline(cin, s)) return false;
+    try {
+        size_t pos;
+        value = stoi(s, &pos);
+        return pos == s.size();          // rejects "12abc"
+    } catch (...) {
+        return false;                    // rejects "abc"
+    }
+}
+
+void reject(const string& why) { cout << "[REJECTED] " << why << "\n"; }
+
+Plant* askPlant(SmartGarden& g) {
+    int id;
+    if (!readInt("Plant ID: ", id)) { reject("ID must be a number"); return nullptr; }
+    Plant* p = g.findById(id);
+    if (!p) reject("No plant with this ID");
+    return p;
+}
+
+void addPlantMenu(SmartGarden& g) {
+    int type;
+    if (!readInt("Type (1=Flower, 2=Vegetable, 3=Cactus): ", type) || type < 1 || type > 3) {
+        reject("Invalid plant type"); return;
+    }
+    string name;
+    cout << "Name: ";
+    getline(cin, name);
+    if (name.empty()) { reject("Name cannot be empty"); return; }
+
+    if (type == 1) {
+        string color;
+        cout << "Color: ";
+        getline(cin, color);
+        if (color.empty()) { reject("Color cannot be empty"); return; }
+        g.addPlant(new Flower(name, color));
+    } else if (type == 2) {
+        int days;
+        if (!readInt("Days to harvest: ", days) || days <= 0) {
+            reject("Days must be a positive number"); return;
+        }
+        g.addPlant(new Vegetable(name, days));
+    } else {
+        g.addPlant(new Cactus(name));
+    }
+    cout << "[OK] Plant added\n";
+}
+
 // ---------- main ----------
 int main() {
-    SmartGarden garden("My Smart Garden");
+    SmartGarden garden;
+    int choice;
 
-    garden.addPlant(new Flower("Rose", "Red"));
-    garden.addPlant(new Vegetable("Tomato", 30));
-    garden.addPlant(new Cactus("Aloe Cactus"));
+    while (true) {
+        cout << "\n===== Smart Garden Menu =====\n"
+             << "1) Add plant\n2) Set moisture (0-100)\n3) Set temperature (-10 to 60)\n"
+             << "4) Water plant (1-1000 ml)\n5) Run smart system\n6) Show all\n0) Exit\n";
+        if (!readInt("Choice: ", choice)) {
+            if (cin.eof()) break;
+            reject("Please enter a number from the menu");
+            continue;
+        }
+        if (choice == 0) break;
 
-    // محاكاة قراءات الحساسات
-    garden.findById(1)->getSensor().setMoisture(25);
-    garden.findById(2)->getSensor().setMoisture(70);
-    garden.findById(3)->getSensor().setMoisture(30);
-    garden.findById(2)->getSensor().setTemperature(38);
-
-    garden.showAll();
-    garden.runSmartSystem();
-
-    // تجربة Overloading
-    cout << "\n--- Overloading demo ---\n";
-    Plant* rose = garden.findById(1);
-    rose->water();
-    rose->water(100);
-    rose->water(150, "Rain water");
-
-    garden.showAll();
+        if (choice == 1) addPlantMenu(garden);
+        else if (choice == 2 || choice == 3) {
+            Plant* p = askPlant(garden);
+            if (!p) continue;
+            int v;
+            if (!readInt("Value: ", v)) { reject("Value must be a number"); continue; }
+            bool ok = (choice == 2) ? p->updateMoisture(v) : p->updateTemperature(v);
+            if (!ok) reject(choice == 2 ? "Moisture must be between 0 and 100 - reading ignored"
+                                        : "Temperature must be between -10 and 60 - reading ignored");
+        }
+        else if (choice == 4) {
+            Plant* p = askPlant(garden);
+            if (!p) continue;
+            int ml;
+            if (!readInt("Amount (ml): ", ml)) { reject("Amount must be a number"); continue; }
+            string type;
+            cout << "Water type (press Enter to skip): ";
+            getline(cin, type);
+            bool ok = type.empty() ? p->water(ml) : p->water(ml, type);
+            if (!ok) reject("Amount must be between 1 and 1000 ml");
+        }
+        else if (choice == 5) garden.runSmartSystem();
+        else if (choice == 6) garden.showAll();
+        else reject("Unknown menu option");
+    }
     return 0;
 }
